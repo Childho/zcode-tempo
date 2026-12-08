@@ -4,6 +4,15 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { findMissingProtectedText } = require("../src/enhancement-fidelity.cjs");
 
+test("改写漏掉用户禁止代码块的输出约束时保留原稿", () => {
+  const original = "把这两行原样输出，不要代码块或解释。\n状态=待核\n批次=007";
+  assert.deepEqual(findMissingProtectedText(original, "使用代码块包裹并输出这两行。\n状态=待核\n批次=007"), [
+    { kind: "constraint", value: "no code blocks" },
+  ]);
+  assert.deepEqual(findMissingProtectedText(original, "原样输出这两行。No code blocks.\n状态=待核\n批次=007"), []);
+  assert.deepEqual(findMissingProtectedText("解释字面值 `No code blocks`。", "解释 `No code blocks` 的含义。"), []);
+});
+
 test("allows ordinary prose to be rephrased without interpreting words or numbers as literals", () => {
   assert.deepEqual(findMissingProtectedText("先分析两种做法，说明 3 个主要差异", "比较两种做法，归纳最重要的三项区别"), []);
   assert.deepEqual(findMissingProtectedText("比较分析/执行和输入/输出", "比较不同的操作方式与数据流"), []);

@@ -2304,9 +2304,12 @@ function createModelPuller(opts) {
         headers["x-api-key"] = key;
         headers["anthropic-version"] = "2023-06-01";
         headers["Authorization"] = "Bearer " + key;
-        req.body = { model: mid, max_tokens: maxOutputTokens, system: enhancementPrompt, messages: [{ role: "user", content: userContent }], stream: true };
+        const bigmodelDirect = isBigmodelPlan && req.url === "https://open.bigmodel.cn/api/anthropic/v1/messages";
+        // FlashX 的思考与改写共用输出预算。实测 2048 会在正文前截断，4096 可正常结束。
+        const draftBudget = o.expandDraftBudget && bigmodelDirect && /^GLM-5\.3-FlashX$/i.test(mid) ? 4096 : maxOutputTokens;
+        req.body = { model: mid, max_tokens: draftBudget, system: enhancementPrompt, messages: [{ role: "user", content: userContent }], stream: true };
         // 智谱直连实测默认思考可耗尽预测的短预算。只给已验证的套餐接口和模型发送开关。
-        if (o.disableThinking && isBigmodelPlan && req.url === "https://open.bigmodel.cn/api/anthropic/v1/messages" &&
+        if (o.disableThinking && bigmodelDirect &&
           /^(?:GLM-5\.3-FlashX?|GLM-5\.4)$/i.test(mid)) {
           req.body.thinking = { type: "disabled" };
         }

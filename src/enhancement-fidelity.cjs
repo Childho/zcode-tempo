@@ -3,6 +3,7 @@
 const { markdownLines } = require("./markdown-fences.cjs");
 
 const INLINE = /(?<![\\`])(`+)(?!`)(.+?)(?<!`)\1(?!`)/gu;
+const NO_CODE_BLOCKS = /(?:不要|禁止|别|不得|无需|不用)(?:使用|添加|加上?|用)?[ \t]*(?:Markdown[ \t]*)?(?:代码块|代码围栏)|\b(?:no|without|do not use|don't use|avoid)\s+(?:a\s+)?(?:Markdown\s+)?code\s+(?:blocks?|fences?)\b/iu;
 const COMMAND = /^(?:(?:npm|pnpm|yarn|bun)[ \t]+(?:test|run|ci|install|add|exec|build|lint|check|typecheck)\b|(?:git|docker|cargo|go|node|python3?|pytest|make|dotnet|rg|curl|npx|uv|Get-Content|Test-Path|Set-Location)[ \t]+\S|pytest$)/u;
 const URL = /https?:\/\/[^\s<>"'`，。！？；、]+/giu;
 const URL_WRAPPERS = new Map([[")", "("], ["]", "["], ["}", "{"]]);
@@ -116,11 +117,16 @@ function containsLiteral(plain, value) {
 }
 
 function findMissingProtectedText(original, rewritten) {
-  const required = protectedItems(readParts(original), false);
+  const originalParts = readParts(original);
+  const required = protectedItems(originalParts, false);
   const parts = readParts(rewritten);
   const found = protectedItems(parts, true);
   const plain = parts.plain.join("\n");
   const missing = [];
+
+  if (NO_CODE_BLOCKS.test(originalParts.plain.join("\n")) && !NO_CODE_BLOCKS.test(plain)) {
+    missing.push({ kind: "constraint", value: "no code blocks" });
+  }
 
   for (const [kind, values] of Object.entries(required)) {
     for (const value of values) {

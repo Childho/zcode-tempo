@@ -182,6 +182,14 @@ test("使用上一轮回复时也拒绝遗漏原稿的关键内容", async (t) =
   assert.doesNotMatch(JSON.stringify(result), /npm/u);
 });
 
+test("移除模型添加的改写标签，保留用户本来使用的标签", async (t) => {
+  const { options } = await modelFixture(t, "openai-chat-completions", "Rewrite: 对齐曝光范围后比较点击率。");
+  assert.deepEqual(await requestEnhancement({ ...options, text: "两组点击率怎么比较？" }),
+    { ok: true, text: "对齐曝光范围后比较点击率。" });
+  assert.deepEqual(await requestEnhancement({ ...options, text: "Rewrite: 比较两组点击率。" }),
+    { ok: true, text: "Rewrite: 对齐曝光范围后比较点击率。" });
+});
+
 test("预测输入上限和空历史避免调用模型，空白、寒暄、多行及超长输出静默丢弃", async (t) => {
   const replies = ["字".repeat(200), "NO_SUGGESTION", " ", "两条\n建议", "字".repeat(201), "谢谢，明白了。"];
   const { options, requests } = await modelFixture(t, "openai-chat-completions", () => completion("openai-chat-completions", replies.shift()));
@@ -214,7 +222,7 @@ test("预测在供应商错误和网络故障下只尝试一次，不向调用�
   assert.doesNotMatch(JSON.stringify([serverError, networkError]), new RegExp(secret));
 });
 
-test("智谱直连套餐的轻量预测降低思考开销，保留普通增强的参数", async (t) => {
+test("智谱直连套餐的预测关闭思考，仅 FlashX 手动增强扩展输出预算", async (t) => {
   const zcodeHome = await fs.mkdtemp(path.join(os.tmpdir(), "zcode-tempo-plan-thinking-"));
   const v2 = path.join(zcodeHome, "v2");
   const config = path.join(v2, "config.json");
@@ -249,8 +257,10 @@ test("智谱直连套餐的轻量预测降低思考开销，保留普通增强�
       ...options, modelId, previousUser: "只需解释第二种方案", previousReply: "有两种方案。",
     }), expected, modelId);
     assert.deepEqual(await requestEnhancement({ ...options, modelId, text: "草稿" }), expected);
+    assert.deepEqual(await requestEnhancement({ ...options, modelId, text: "草稿", previousReply: "上轮参考" }), expected);
+    const draftBudget = modelId === "GLM-5.3-FlashX" ? 4096 : 2048;
     assert.deepEqual(requests.map(({ max_tokens, thinking }) => [max_tokens, thinking]), [
-      [256, { type: "disabled" }], [2048, undefined],
+      [256, { type: "disabled" }], [draftBudget, undefined], [draftBudget, undefined],
     ], modelId);
   }
 });

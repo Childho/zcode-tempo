@@ -12,6 +12,7 @@ const PREVIOUS_REPLY_LIMIT = 1200;
 const PREVIOUS_USER_LIMIT = 600;
 const PREDICTION_LENGTH_LIMIT = 200;
 const PREDICTION_TIMEOUT_MS = 15_000;
+const REWRITE_LABEL = /^(?:rewrite|改写(?:结果)?)[：:][ \t\r\n]*/iu;
 const ACKNOWLEDGEMENT = /^(?:(?:谢谢(?:你)?|感谢(?:你)?|好的?|明白了|了解了|收到|thanks?|thank you|got it|understood|okay|ok)(?:[\s，,。.!！]+|$))+$/iu;
 
 const problems = new Map([
@@ -113,13 +114,20 @@ async function generateTextRequest({
   }
 }
 
-function generateEnhancement(options = {}, systemPrompt) {
+async function generateEnhancement(options = {}, systemPrompt) {
   const { previousReply, text } = options;
-  if (!validReference(previousReply, PREVIOUS_REPLY_LIMIT)) return generateTextRequest(options, { systemPrompt });
-  return generateTextRequest(options, {
-    systemPrompt: `${systemPrompt ?? ENHANCEMENT_PROMPT}\n${PREVIOUS_REPLY_RULES}`,
-    userContent: `${enhanceUserContent(text)}\n\n${previousReplyContent(previousReply)}`,
-  });
+  const hasReply = validReference(previousReply, PREVIOUS_REPLY_LIMIT);
+  const prompt = systemPrompt ?? (hasReply ? ENHANCEMENT_PROMPT : undefined);
+  const requestOptions = { systemPrompt: prompt, expandDraftBudget: prompt === ENHANCEMENT_PROMPT };
+  if (hasReply) {
+    requestOptions.systemPrompt = `${prompt}\n${PREVIOUS_REPLY_RULES}`;
+    requestOptions.userContent = `${enhanceUserContent(text)}\n\n${previousReplyContent(previousReply)}`;
+  }
+  const result = await generateTextRequest(options, requestOptions);
+  if (!result.ok || prompt !== ENHANCEMENT_PROMPT || REWRITE_LABEL.test(text.trimStart()) ||
+      !REWRITE_LABEL.test(result.text)) return result;
+  const rewritten = result.text.replace(REWRITE_LABEL, "");
+  return rewritten ? { ...result, text: rewritten } : failure("empty");
 }
 
 async function requestEnhancement(options) {
