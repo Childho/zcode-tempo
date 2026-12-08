@@ -1,4 +1,4 @@
-"""安装或卸载 Windows ZCode 4.0.0 的本地扩展。"""
+"""安装或卸载 Windows ZCode 4.0.0、4.1.2、4.2.0 的本地扩展。"""
 
 import argparse
 import hashlib
@@ -105,8 +105,10 @@ def packed_nodes(header):
 def inspect(stream):
     header, base = read_archive(stream)
     package = json.loads(read_file(stream, base, file_node(header, ("package.json",))))
-    if package.get("name") != "@zcode/desktop" or package.get("version") != "4.0.0":
-        raise ValueError("首版支持 Windows ZCode 4.0.0，请核对安装路径和版本")
+    if package.get("name") != "@zcode/desktop" or package.get("version") not in ("4.0.0", "4.1.2", "4.2.0"):
+        raise ValueError("支持 Windows ZCode 4.0.0、4.1.2、4.2.0，请核对安装路径和版本")
+    if package.get("main") != "/".join(ENTRY):
+        raise ValueError("ZCode 安装包声明的桌面入口与已验证版本不符")
     node = file_node(header, ENTRY)
     return header, base, node, read_file(stream, base, node)
 

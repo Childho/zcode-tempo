@@ -9,6 +9,8 @@ import unittest
 from contextlib import contextmanager
 from pathlib import Path
 
+from scripts import install
+
 
 PROJECT = Path(__file__).resolve().parents[1]
 INSTALLER = PROJECT / "scripts" / "install.py"
@@ -32,9 +34,9 @@ install.manage("remove", app, data)
 """
 
 
-def clean_archive():
-    package = b'{"name":"@zcode/desktop","version":"4.0.0"}'
-    entry = b'console.info("fixture");\n'
+def clean_archive(version="4.0.0", main="out/main/index.js", entry=b'console.info("fixture");\n'):
+    package = json.dumps({"name": "@zcode/desktop", "version": version,
+                          "type": "module", "main": main}).encode("utf-8")
     asset = b"fixture-asset"
     digest = hashlib.sha256(entry).hexdigest()
     entry_node = {
@@ -143,18 +145,41 @@ class InstallerTest(unittest.TestCase):
         self.assertTrue(any(self.runtime.glob("*/bootstrap.cjs")))
 
     def test_install_and_removal_are_repeatable(self):
-        original = self.archive.read_bytes()
-        self.assertEqual(self.command("check").stdout.strip(), "本扩展未安装")
-        self.command("install")
-        installed = self.archive.read_bytes()
-        self.command("install")
-        self.assertEqual(self.archive.read_bytes(), installed)
-        self.assertEqual(self.command("check").stdout.strip(), "本扩展已安装")
-        self.command("remove")
-        self.command("remove")
-        self.assertEqual(self.archive.read_bytes(), original)
-        self.assertFalse(self.runtime.exists())
-        self.assertEqual(self.command("check").stdout.strip(), "本扩展未安装")
+        for version in ("4.0.0", "4.1.2", "4.2.0"):
+            with self.subTest(version=version):
+                original = clean_archive(version)
+                self.archive.write_bytes(original)
+                self.assertEqual(self.command("check").stdout.strip(), "本扩展未安装")
+                self.command("install")
+                installed = self.archive.read_bytes()
+                with self.archive.open("rb") as stream:
+                    _, _, node, content = install.inspect(stream)
+                self.assertEqual(len(install.MARKER.findall(content)), 1)
+                digest = hashlib.sha256(content).hexdigest()
+                self.assertEqual(node["integrity"]["hash"], digest)
+                self.assertEqual(node["integrity"]["blocks"], [digest])
+                self.command("install")
+                self.assertEqual(self.archive.read_bytes(), installed)
+                self.assertEqual(self.command("check").stdout.strip(), "本扩展已安装")
+                self.command("remove")
+                self.command("remove")
+                self.assertEqual(self.archive.read_bytes(), original)
+                self.assertFalse(self.runtime.exists())
+                self.assertEqual(self.command("check").stdout.strip(), "本扩展未安装")
+
+    def test_unsupported_version_entry_or_original_loader_blocks_install(self):
+        for original, error in (
+            (clean_archive("4.2.1"), "核对安装路径和版本"),
+            (clean_archive("4.1.2", main="out/other.js"), "桌面入口"),
+            (clean_archive("4.1.2", entry=b'console.error("[zusage] load failed");\n'), "ByteRax 原版"),
+        ):
+            with self.subTest(error=error):
+                self.archive.write_bytes(original)
+                result = self.command("install", check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+                self.assertEqual(self.archive.read_bytes(), original)
+                self.assertFalse(self.runtime.exists())
 
 
 if __name__ == "__main__":

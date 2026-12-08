@@ -6,6 +6,7 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
+const { ENHANCEMENT_PROMPT, PREVIOUS_REPLY_RULES, PREDICTION_PROMPT } = require("../src/enhancement-prompt.cjs");
 
 const root = path.join(os.tmpdir(), "harness-zcode-4-e2e");
 const providerId = "harness-fixture";
@@ -24,35 +25,55 @@ function isolateWindowsRegistration(app) {
   const patch = String.raw`
 import os
 import sys
+import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile, gettempdir
 
 sys.path.insert(0, sys.argv[1])
-from scripts.install import inspect, write_archive
+from scripts.install import file_node, inspect, read_file, write_archive
 
 archive = Path(sys.argv[2]).resolve(strict=True)
 app = (Path(gettempdir()) / "harness-zcode-4-e2e" / "app").resolve(strict=True)
 if archive != app / "resources" / "app.asar":
     raise ValueError("Unable to isolate a non-fixture archive")
-changes = {
-    b'function pP(e,t={}){let r="zcode";': b'function pP(e,t={}){return;let r="zcode";',
-    b'async function Tf(e){if(e.platform!=="win32")return;': b'async function Tf(e){return;if(e.platform!=="win32")return;',
-    b'ee.clearRecentDocuments()': b'void 0/* harness-test recent documents */',
+common_changes = {
     b'...w,autoPrepare:p': b'...w,autoPrepare:!1',
     b'throw v.error("[arms] electron init failed:",e),e': b'v.error("[arms] fixture skipped:",e)',
-    b'bI({enabled:ut==="production"&&Ch,onBeforeQuitAndInstall:': b'bI({enabled:!1,onBeforeQuitAndInstall:',
+}
+version_changes = {
+    "4.0.0": {
+        b'function pP(e,t={}){let r="zcode";': b'function pP(e,t={}){return;let r="zcode";',
+        b'async function Tf(e){if(e.platform!=="win32")return;': b'async function Tf(e){return;if(e.platform!=="win32")return;',
+        b'ee.clearRecentDocuments()': b'void 0/* harness-test recent documents */',
+        b'bI({enabled:ut==="production"&&Ch,onBeforeQuitAndInstall:': b'bI({enabled:!1,onBeforeQuitAndInstall:',
+    },
+    "4.1.2": {
+        b'function uR(e,t={}){let r="zcode";': b'function uR(e,t={}){return;let r="zcode";',
+        b'async function Yf(e){if(e.platform!=="win32")return;': b'async function Yf(e){return;if(e.platform!=="win32")return;',
+        b'te.clearRecentDocuments()': b'void 0/* harness-test recent documents */',
+        b'wP({enabled:ft==="production"&&Gh,onInstallVerificationFailed:': b'wP({enabled:!1,onInstallVerificationFailed:',
+    },
+    "4.2.0": {
+        b'function AR(e,t={}){let r="zcode";': b'function AR(e,t={}){return;let r="zcode";',
+        b'async function cg(e){if(e.platform!=="win32")return;': b'async function cg(e){return;if(e.platform!=="win32")return;',
+        b'Q.clearRecentDocuments()': b'void 0/* harness-test recent documents */',
+        b'xP({enabled:ft==="production"&&tw,onInstallVerificationFailed:': b'xP({enabled:!1,onInstallVerificationFailed:',
+    },
 }
 temp = None
 try:
     with archive.open("rb") as source:
         header, base, entry, content = inspect(source)
+        package = json.loads(read_file(source, base, file_node(header, ("package.json",))))
+        version = package["version"]
+        changes = {**common_changes, **version_changes[version]}
         if all(content.count(new) == 1 for new in changes.values()):
             sys.exit(0)
         for old, new in changes.items():
             if content.count(new) == 1 and old not in content:
                 continue
             if content.count(old) != 1 or new in content:
-                raise ValueError("ZCode 4.0.0 fixture anchor changed")
+                raise ValueError(f"ZCode {version} fixture anchor changed: {old!r}")
             content = content.replace(old, new)
         with NamedTemporaryFile(dir=archive.parent, delete=False) as destination:
             temp = Path(destination.name)
@@ -248,10 +269,9 @@ async function main() {
         await replyWithStream(res, input, minimizedStream, rateReadFile);
         return;
       }
-      const isEnhancement = input.messages?.some((message) => message.role === "system" &&
-        typeof message.content === "string" && message.content.includes("Prompt Engineering Expert"));
-      const isPrediction = input.messages?.some((message) => message.role === "system" &&
-        typeof message.content === "string" && message.content.includes("You predict the user's next draft for a coding assistant."));
+      const system = input.messages?.find((message) => message.role === "system")?.content;
+      const isEnhancement = system === ENHANCEMENT_PROMPT || system === `${ENHANCEMENT_PROMPT}\n${PREVIOUS_REPLY_RULES}`;
+      const isPrediction = system === PREDICTION_PROMPT;
       const kind = isPrediction ? "prediction" : isEnhancement ? "enhancement" : "other";
       counts[kind]++;
       let content = "ZCode fixture";
